@@ -23,13 +23,14 @@
   --font: "Fredoka", ui-rounded, "SF Pro Rounded", system-ui, -apple-system, sans-serif;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);}
-body{min-height:100dvh;padding:env(safe-area-inset-top) 0 calc(78px + env(safe-area-inset-bottom));
-  background:
-    radial-gradient(circle at 15% 8%, #FFEFD2 0, transparent 38%),
-    radial-gradient(circle at 92% 30%, #FFE6EE 0, transparent 30%),
-    var(--bg);
-  background-attachment:fixed; -webkit-user-select:none; user-select:none;}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);overflow-x:hidden;overscroll-behavior-y:none}
+body{padding:env(safe-area-inset-top) 0 calc(78px + env(safe-area-inset-bottom));position:relative;
+  -webkit-user-select:none; user-select:none;}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:radial-gradient(circle at 15% 8%, #FFEFD2 0, transparent 38%),radial-gradient(circle at 92% 30%, #FFE6EE 0, transparent 30%),var(--bg)}
+body.sleepmode::before{background:radial-gradient(circle at 20% 5%, #E4DDFF 0, transparent 45%),radial-gradient(circle at 90% 25%, #D8E6FF 0, transparent 35%),#EFEAF8}
+.wrap{overflow-x:clip}
+.hero .mbox{contain:layout}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 input,textarea,select{font:inherit;color:var(--ink);-webkit-user-select:text;user-select:text}
 .wrap{max-width:520px;margin:0 auto;padding:0 16px}
@@ -73,11 +74,11 @@ input,textarea,select{font:inherit;color:var(--ink);-webkit-user-select:text;use
 @keyframes drip{0%{opacity:0;transform:translateY(-3px)}30%{opacity:1}100%{opacity:0;transform:translateY(8px)}}
 @keyframes wiggle{20%{transform:rotate(-10deg) scale(1.05)}40%{transform:rotate(9deg)}60%{transform:rotate(-6deg)}80%{transform:rotate(3deg)}}
 @keyframes wobble{25%{transform:rotate(-12deg)}75%{transform:rotate(12deg)}}
-body.sleepmode{background:radial-gradient(circle at 20% 5%, #E4DDFF 0, transparent 45%),radial-gradient(circle at 90% 25%, #D8E6FF 0, transparent 35%),#EFEAF8}
+body.sleepmode{background:#EFEAF8}
 body.sleepmode .tabbar{background:rgba(239,234,248,.92)}
-.confetti{position:fixed;inset:0;pointer-events:none;z-index:30;overflow:hidden}
+.confetti{position:fixed;inset:0;pointer-events:none;z-index:30;overflow:hidden;contain:strict;clip-path:inset(0)}
 .confetti i{position:absolute;top:-20px;width:9px;height:14px;border-radius:3px;animation:fall linear forwards}
-@keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
+@keyframes fall{to{transform:translateY(calc(100vh + 30px)) rotate(720deg)}}
 @keyframes bob{50%{transform:translateY(-3px)}}
 @keyframes zz{50%{opacity:.35;transform:translateY(-3px)}}
 @keyframes hop{30%{transform:translateY(-12px) scale(1.06)}60%{transform:translateY(0) scale(.97)}}

@@ -211,7 +211,8 @@ function renderCharts(el) {
     document.body.appendChild(tip);
     const r = m.getBoundingClientRect(), tw = tip.offsetWidth;
     tip.style.left = Math.max(8, Math.min(innerWidth - tw - 8, r.left + r.width / 2 - tw / 2)) + 'px';
-    tip.style.top = (r.top + scrollY - tip.offsetHeight - 8 < scrollY + 8 ? r.bottom + scrollY + 8 : r.top + scrollY - tip.offsetHeight - 8) + 'px';
+    tip.style.position = 'fixed';
+    tip.style.top = (r.top - tip.offsetHeight - 8 < 8 ? r.bottom + 8 : r.top - tip.offsetHeight - 8) + 'px';
   });
   window.addEventListener('scroll', () => { tip?.remove(); tip = null; }, { passive: true });
 })();

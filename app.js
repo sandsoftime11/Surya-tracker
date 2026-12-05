@@ -21,8 +21,9 @@ const TYPES = {
       { k: 'both', l: 'Both sides', em: '💞' }, { k: 'bottle', l: 'Bottle', em: '🍼' }],
     fields: [
       { k: 'min', l: 'Minutes', t: 'num', step: 1, show: d => d.choice !== 'bottle' },
-      { k: 'oz', l: 'Amount (oz)', t: 'num', step: 0.5, show: d => d.choice === 'bottle' },
-      { k: 'milk', l: 'Milk', t: 'seg', opts: ['Breast milk', 'Formula'], show: d => d.choice === 'bottle' }]
+      { k: 'milk', l: "What's in the bottle", t: 'seg', opts: ['Breast milk', 'Formula', 'Mix'], keep: true, show: d => d.choice === 'bottle' },
+      { k: 'ml_bm', l: 'Breast milk (ml)', t: 'num', step: 5, show: d => d.choice === 'bottle' && d.milk !== 'Formula' },
+      { k: 'ml_f', l: 'Formula (ml)', t: 'num', step: 5, show: d => d.choice === 'bottle' && d.milk !== 'Breast milk' }]
   },
   diaper: {
     label: 'Diaper', em: '🧷', color: '#DCEEFF',
@@ -32,7 +33,7 @@ const TYPES = {
   pump: {
     label: 'Pump', em: '🫙', color: '#FFD9E3',
     choices: [{ k: 'left', l: 'Left', em: '⬅️' }, { k: 'right', l: 'Right', em: '➡️' }, { k: 'both', l: 'Both', em: '↔️' }],
-    fields: [{ k: 'oz', l: 'Amount (oz)', t: 'num', step: 0.5 }, { k: 'min', l: 'Minutes', t: 'num', step: 1 }]
+    fields: [{ k: 'ml', l: 'Amount (ml)', t: 'num', step: 5 }, { k: 'min', l: 'Minutes', t: 'num', step: 1 }]
   },
   sleep: {
     label: 'Sleep', em: '😴', color: '#E9E1FC',
@@ -42,7 +43,7 @@ const TYPES = {
   bath: { label: 'Bath', em: '🛁', color: '#D3F2E3', fields: [] },
   meds: {
     label: 'Meds', em: '💊', color: '#FFF0B8',
-    choices: [{ k: 'vitd', l: 'Vitamin D', em: '☀️' }, { k: 'gas', l: 'Gas drops', em: '🫧' }, { k: 'fever', l: 'Fever med', em: '🌡️' }, { k: 'other', l: 'Other', em: '💊' }],
+    choices: [{ k: 'am', l: 'Morning med', em: '🌅' }, { k: 'pm', l: 'Evening vitamin', em: '🌙' }, { k: 'fever', l: 'Fever med', em: '🌡️' }, { k: 'other', l: 'Other', em: '💊' }],
     fields: [{ k: 'what', l: 'Medicine', t: 'text', show: d => d.choice === 'other' }, { k: 'dose', l: 'Dose', t: 'text' }]
   },
   tummy: { label: 'Tummy', em: '🐢', color: '#E2F5D0', fields: [{ k: 'min', l: 'Minutes', t: 'num', step: 1 }], ask: true },
@@ -61,7 +62,14 @@ const ORDER = ['feed', 'diaper', 'pump', 'sleep', 'bath', 'meds', 'tummy', 'grow
 const choiceOf = r => (TYPES[r.type].choices || []).find(c => c.k === r.data?.choice);
 
 // ---------- state ----------
-let S = Object.assign({ name: '', baby: 'Surya', birth: '', url: '', key: '' }, LS.get('st_settings', {}));
+const REM_DEFAULT = {
+  feed: { on: true, every: 2.5 }, bath: { on: true, every: 2 },
+  am: { on: true, at: '09:00' }, pm: { on: true, at: '19:00' },
+  pump: { on: false, every: 3 }, diaper: { on: false, every: 3 }, appt: { on: true }
+};
+let S = Object.assign({ name: '', baby: 'Surya', birth: '', url: '', key: '', medAm: 'Morning med', medPm: 'Evening vitamin' }, LS.get('st_settings', {}));
+S.rem = Object.assign({}, REM_DEFAULT, S.rem || {});
+function applyMedNames() { TYPES.meds.choices[0].l = S.medAm || 'Morning med'; TYPES.meds.choices[1].l = S.medPm || 'Evening vitamin'; }
 let DB = LS.get('st_events', {});
 let OUT = new Set(LS.get('st_outbox', []));
 let CURSOR = LS.get('st_cursor', '1970-01-01T00:00:00Z');
@@ -125,11 +133,16 @@ function describe(r) {
   switch (r.type) {
     case 'feed':
       bits.push(c ? c.l : 'Feed');
-      if (d.choice === 'bottle') { if (d.oz) bits.push(d.oz + ' oz'); if (d.milk) bits.push(d.milk.toLowerCase()); }
+      if (d.choice === 'bottle') {
+        const parts = [];
+        if (d.ml_bm) parts.push(d.ml_bm + ' ml breast milk');
+        if (d.ml_f) parts.push(d.ml_f + ' ml formula');
+        if (parts.length) bits.push(parts.join(' + ')); else if (d.milk) bits.push(d.milk.toLowerCase());
+      }
       else if (d.min) bits.push(d.min + ' min');
       break;
     case 'diaper': bits.push(c ? c.l : 'Diaper'); if (d.rash && d.rash !== 'No') bits.push('rash: ' + d.rash.toLowerCase()); break;
-    case 'pump': bits.push('Pumped ' + (c ? c.l.toLowerCase() : '')); if (d.oz) bits.push(d.oz + ' oz'); if (d.min) bits.push(d.min + ' min'); break;
+    case 'pump': bits.push('Pumped ' + (c ? c.l.toLowerCase() : '')); if (d.ml) bits.push(d.ml + ' ml'); if (d.min) bits.push(d.min + ' min'); break;
     case 'sleep': {
       bits.push(c ? c.l : 'Sleep');
       if (d.choice === 'woke') { const l = sleepLengthBefore(r); if (l) bits.push('slept ' + dur(l)); }
@@ -195,12 +208,14 @@ function summarize(dayStart) {
   return {
     rs,
     feeds: feeds.length,
-    bottleOz: sum(feeds.filter(r => r.data.choice === 'bottle'), 'oz'),
+    bmMl: sum(feeds, 'ml_bm'), fMl: sum(feeds, 'ml_f'),
+    bottleMl: sum(feeds, 'ml_bm') + sum(feeds, 'ml_f'),
+    amMed: of('meds').some(r => r.data.choice === 'am'), pmMed: of('meds').some(r => r.data.choice === 'pm'),
     breastMin: sum(feeds.filter(r => r.data.choice !== 'bottle'), 'min'),
     wet: diapers.filter(r => r.data.choice === 'wet' || r.data.choice === 'both').length,
     dirty: diapers.filter(r => r.data.choice === 'dirty' || r.data.choice === 'both').length,
     diapers: diapers.length,
-    pumpOz: sum(pumps, 'oz'), pumps: pumps.length,
+    pumpMl: sum(pumps, 'ml'), pumps: pumps.length,
     sleepMs: sleepMsInRange(a, b),
     baths: of('bath').length, meds: of('meds').length, tummyMin: sum(of('tummy'), 'min')
   };
@@ -224,6 +239,7 @@ function tileSub(type) {
   if (type === 'appt') {
     const nx = nextAppt(); return nx ? esc(fmtDay(nx.ts)) : 'add one';
   }
+  if (type === 'meds') { const s = summarize(startOfDay(new Date())); return `AM ${s.amMed ? '✅' : '◯'}<br>PM ${s.pmMed ? '✅' : '◯'}`; }
   if (!last) return '—';
   let extra = '';
   if (type === 'feed') { const c = choiceOf(last); extra = c ? '<br>' + esc(c.k === 'bottle' ? 'bottle' : c.l.replace(' breast', '').toLowerCase()) : ''; }
@@ -238,13 +254,14 @@ function renderHome() {
   const s = summarize(startOfDay(new Date()));
   const chips = [
     `🍼 ${s.feeds} <small>feeds</small>`,
-    s.bottleOz ? `🍼 ${+s.bottleOz.toFixed(1)} <small>oz bottle</small>` : '',
+    s.bottleMl ? `🍼 ${Math.round(s.bottleMl)} <small>ml bottle</small>` : '',
     `💧 ${s.wet} <small>wet</small>`, `💩 ${s.dirty} <small>dirty</small>`,
     `😴 ${dur(s.sleepMs)} <small>sleep</small>`,
-    s.pumps ? `🫙 ${+s.pumpOz.toFixed(1)} <small>oz pumped</small>` : ''
+    s.pumps ? `🫙 ${Math.round(s.pumpMl)} <small>ml pumped</small>` : ''
   ].filter(Boolean);
   $('#strip').innerHTML = `<div class="chip"><small>Today</small></div>` + chips.map(c => `<div class="chip">${c}</div>`).join('');
 
+  renderReminders();
   const nx = nextAppt();
   $('#apptCard').innerHTML = nx ? `
     <div class="card appt" data-id="${esc(nx.id)}">
@@ -259,7 +276,7 @@ function renderHome() {
     let em = T.em, lb = T.label;
     if (k === 'sleep' && asleep) { em = '🌞'; lb = 'Woke up'; }
     return `<button class="tile ${k === 'sleep' && asleep ? 'on' : ''}" data-type="${k}" style="background:${T.color}">
-      <div class="em">${em}</div><div class="lb">${lb}</div><div class="ago">${tileSub(k)}</div></button>`;
+      ${tileDot(k)}<div class="em">${em}</div><div class="lb">${lb}</div><div class="ago">${tileSub(k)}</div></button>`;
   }).join('');
 
   const recent = live().filter(r => t(r.ts) <= Date.now() + 60000).slice(0, 6);
@@ -285,9 +302,10 @@ function renderRecords() {
 
   const s = summarize(day);
   const cells = [
-    [s.feeds, 'feeds'], [s.bottleOz ? +s.bottleOz.toFixed(1) + ' oz' : '–', 'bottle'], [s.breastMin ? s.breastMin + 'm' : '–', 'nursing'],
+    [s.feeds, 'feeds'], [s.bmMl ? Math.round(s.bmMl) + ' ml' : '–', 'breast milk (bottle)'], [s.fMl ? Math.round(s.fMl) + ' ml' : '–', 'formula'],
+    [s.breastMin ? s.breastMin + 'm' : '–', 'nursing'], [(s.amMed ? '✓' : '–') + ' / ' + (s.pmMed ? '✓' : '–'), 'med / vitamin'],
     [s.wet, 'wet diapers'], [s.dirty, 'dirty diapers'], [dur(s.sleepMs), 'sleep'],
-    [s.pumpOz ? +s.pumpOz.toFixed(1) + ' oz' : (s.pumps || '–'), 'pumped'], [s.baths || '–', 'baths'], [s.tummyMin ? s.tummyMin + 'm' : '–', 'tummy time']
+    [s.pumpMl ? Math.round(s.pumpMl) + ' ml' : (s.pumps || '–'), 'pumped'], [s.baths || '–', 'baths'], [s.tummyMin ? s.tummyMin + 'm' : '–', 'tummy time']
   ];
   $('#sum').innerHTML = cells.map(([v, l]) => `<div><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
 
@@ -302,9 +320,9 @@ function renderRecords() {
   for (let i = 6; i >= 0; i--) {
     const d = addDays(day, -i), w = summarize(d);
     rows += `<tr class="${i === 0 ? 'cur' : ''}" data-day="${+d}"><td>${esc(d.toLocaleDateString([], { weekday: 'short', day: 'numeric' }))}</td>
-      <td>${w.feeds}</td><td>${w.bottleOz ? +w.bottleOz.toFixed(1) : '–'}</td><td>${w.wet}</td><td>${w.dirty}</td><td>${w.sleepMs ? dur(w.sleepMs) : '–'}</td><td>${w.pumpOz ? +w.pumpOz.toFixed(1) : '–'}</td></tr>`;
+      <td>${w.feeds}</td><td>${w.bottleMl ? Math.round(w.bottleMl) : '–'}</td><td>${w.wet}</td><td>${w.dirty}</td><td>${w.sleepMs ? dur(w.sleepMs) : '–'}</td><td>${w.pumpMl ? Math.round(w.pumpMl) : '–'}</td></tr>`;
   }
-  $('#week').innerHTML = `<table class="week"><tr><th></th><th>🍼</th><th>oz</th><th>💧</th><th>💩</th><th>😴</th><th>🫙oz</th></tr>${rows}</table>`;
+  $('#week').innerHTML = `<table class="week"><tr><th></th><th>🍼</th><th>ml</th><th>💧</th><th>💩</th><th>😴</th><th>🫙ml</th></tr>${rows}</table>`;
 
   const ap = live().filter(r => r.type === 'appt').sort((a, b) => t(a.ts) - t(b.ts));
   const up = ap.filter(r => t(r.ts) > Date.now() - 3600000), past = ap.filter(r => t(r.ts) <= Date.now() - 3600000).reverse().slice(0, 5);
@@ -342,12 +360,25 @@ function tapType(type) {
     if (lastBreast) { suggest = lastBreast.data.choice === 'left' ? 'right' : 'left'; hint = `Last side was ${lastBreast.data.choice} (${ago(lastBreast.ts)}) — try ${suggest} 💡`; }
   }
   if (type === 'pump') { const lp = live().find(r => r.type === 'pump'); if (lp) hint = `Last pumped ${ago(lp.ts)}`; }
+  if (type === 'meds') {
+    const s = summarize(startOfDay(new Date()));
+    suggest = !s.amMed ? 'am' : !s.pmMed ? 'pm' : null;
+    hint = `Today: ${S.medAm} ${s.amMed ? '✅' : 'not yet'} · ${S.medPm} ${s.pmMed ? '✅' : 'not yet'}`;
+  }
   openSheet(`<h2>${T.em} ${esc(T.long || T.label)}</h2>
     <p class="hint">${esc(hint || 'One tap logs it right now. You can add details after.')}</p>
     <div class="choices">${T.choices.map(c => `<button class="choice ${c.k === suggest ? 'suggest' : ''}" data-c="${c.k}" style="background:${T.color}">
       <span class="em">${c.em}</span>${esc(c.l)}</button>`).join('')}</div>
     <button class="pill" id="moreBtn" style="width:100%">✏️ Log with details / different time</button>`, sh => {
-    sh.querySelectorAll('.choice').forEach(b => b.onclick = () => { closeSheet(); addEvent(type, { choice: b.dataset.c }); toastFor(lastAdded()); });
+    sh.querySelectorAll('.choice').forEach(b => b.onclick = () => {
+      if (type === 'feed' && b.dataset.c === 'bottle') {
+        const lb = live().find(r => r.type === 'feed' && r.data.choice === 'bottle');
+        const d = { choice: 'bottle', milk: lb?.data.milk || 'Breast milk' };
+        if (lb?.data.ml_bm) d.ml_bm = lb.data.ml_bm; if (lb?.data.ml_f) d.ml_f = lb.data.ml_f;
+        return editSheet({ id: uid(), type, ts: new Date().toISOString(), data: d, note: '', by: S.name, deleted: false, _new: true });
+      }
+      closeSheet(); addEvent(type, { choice: b.dataset.c }); toastFor(lastAdded());
+    });
     sh.querySelector('#moreBtn').onclick = () => editSheet({ id: uid(), type, ts: new Date().toISOString(), data: { choice: suggest || T.choices[0].k }, note: '', by: S.name, deleted: false, _new: true });
   });
 }
@@ -378,6 +409,7 @@ function editSheet(rec) {
       <div class="btnrow" style="margin-top:14px">
         <button class="pill pri" id="saveBtn" style="flex:1">${isNew ? 'Save' : 'Save changes'}</button>
         ${!isNew ? '<button class="pill danger" id="delBtn">Delete</button>' : ''}
+        ${rec.type === 'appt' && !isNew ? '<button class="pill" id="calBtn" style="width:100%">📅 Add to iPhone Calendar (with alerts)</button>' : ''}
         <button class="pill" id="cancelBtn">Cancel</button>
       </div>`, sh => {
       const grabInputs = () => {
@@ -386,7 +418,13 @@ function editSheet(rec) {
         rec.note = sh.querySelector('#noteIn').value.trim();
       };
       sh.querySelectorAll('[data-choice]').forEach(b => b.onclick = () => { grabInputs(); d.choice = b.dataset.choice; draw(); });
-      sh.querySelectorAll('[data-seg]').forEach(b => b.onclick = () => { grabInputs(); d[b.dataset.seg] = d[b.dataset.seg] === b.dataset.v ? '' : b.dataset.v; draw(); });
+      sh.querySelectorAll('[data-seg]').forEach(b => b.onclick = () => {
+        grabInputs();
+        const f = (T.fields || []).find(x => x.k === b.dataset.seg);
+        d[b.dataset.seg] = d[b.dataset.seg] === b.dataset.v && !f?.keep ? '' : b.dataset.v;
+        if (b.dataset.seg === 'milk') { if (d.milk === 'Formula') delete d.ml_bm; if (d.milk === 'Breast milk') delete d.ml_f; }
+        draw();
+      });
       sh.querySelectorAll('[data-step]').forEach(b => b.onclick = () => {
         const inp = sh.querySelector(`input[data-k="${b.dataset.k}"]`);
         const v = Math.max(0, (num(inp.value) || 0) + parseFloat(b.dataset.step));
@@ -395,14 +433,17 @@ function editSheet(rec) {
       sh.querySelector('#cancelBtn').onclick = closeSheet;
       sh.querySelector('#saveBtn').onclick = () => {
         grabInputs();
+        (T.fields || []).forEach(f => { if (f.show && !f.show(d)) delete d[f.k]; });
         Object.keys(d).forEach(k => { if (d[k] === '' || d[k] == null) delete d[k]; });
-        ['oz', 'min', 'lb', 'len', 'head'].forEach(k => { if (d[k] != null && num(d[k]) != null) d[k] = num(d[k]); });
+        ['oz', 'ml', 'ml_bm', 'ml_f', 'min', 'lb', 'len', 'head'].forEach(k => { if (d[k] != null && num(d[k]) != null) d[k] = num(d[k]); });
         rec.data = d;
         const wasNew = rec._new; delete rec._new;
         if (wasNew) rec.by = S.name || '';
         put(rec); closeSheet();
-        if (wasNew) { react(rec.type, d); toast(`${T.em} Saved!`); }
+        if (wasNew) { react(rec.type, d); rec.type === 'appt' ? toast('🩺 Appointment saved', [['📅 Add to Calendar', () => addToCalendar(DB[rec.id])]]) : toast(`${T.em} Saved!`); }
       };
+      const cal = sh.querySelector('#calBtn');
+      if (cal) cal.onclick = () => addToCalendar(rec);
       const del = sh.querySelector('#delBtn');
       if (del) del.onclick = () => {
         if (del.dataset.sure) { removeEvent(rec.id); closeSheet(); toast('Deleted', [['Undo', () => { const r = DB[rec.id]; r.deleted = false; put(r); }]]); }
@@ -411,6 +452,96 @@ function editSheet(rec) {
     });
   };
   draw();
+}
+
+// ---------- reminders ----------
+const H = 3600000, DAY = 86400000;
+function atToday(hhmm, base = new Date()) { const [h, m] = (hhmm || '09:00').split(':').map(Number); const d = new Date(base); d.setHours(h, m || 0, 0, 0); return d; }
+function lastOf(type, pred = () => true) { return live().find(r => r.type === type && t(r.ts) <= Date.now() + 60000 && pred(r)); }
+function reminders() {
+  const R = S.rem, out = [], now = Date.now();
+  const every = (type, key, hrs, em, title) => {
+    const last = lastOf(type); if (!last) return;
+    out.push({ key, type, em, title, due: t(last.ts) + hrs * H, since: `last ${ago(last.ts)}`, soonWin: Math.min(30 * 60000, hrs * H / 4) });
+  };
+  if (R.feed.on) every('feed', 'feed', +R.feed.every || 2.5, '🍼', `Feed ${S.baby}`);
+  if (R.pump.on) every('pump', 'pump', +R.pump.every || 3, '🫙', 'Pump');
+  if (R.diaper.on) every('diaper', 'diaper', +R.diaper.every || 3, '🧷', 'Diaper check');
+  if (R.bath.on) {
+    const last = lastOf('bath');
+    if (last) out.push({ key: 'bath', type: 'bath', em: '🛁', title: 'Bath time', due: +startOfDay(new Date(t(last.ts) + (+R.bath.every || 2) * DAY)) + 10 * H, since: `last ${fmtDay(last.ts)}`, soonWin: 6 * H });
+  }
+  const today = startOfDay(new Date()), sToday = summarize(today);
+  for (const [k, done, name] of [['am', sToday.amMed, S.medAm], ['pm', sToday.pmMed, S.medPm]]) {
+    if (!R[k].on) continue;
+    let due = +atToday(R[k].at);
+    if (done) due = +atToday(R[k].at, addDays(today, 1));
+    out.push({ key: k, type: 'meds', choice: k, em: k === 'am' ? '🌅' : '🌙', title: name, due, since: done ? 'given today ✅' : 'not given yet today', soonWin: 60 * 60000 });
+  }
+  if (R.appt.on) for (const a of live().filter(r => r.type === 'appt' && t(r.ts) > now - H && t(r.ts) < now + 2 * DAY)) {
+    out.push({ key: 'appt:' + a.id, type: 'appt', id: a.id, em: '🩺', title: a.data.title || 'Appointment', due: t(a.ts), since: a.data.where || '', soonWin: 3 * H, isAppt: true });
+  }
+  for (const r of out) r.state = now >= r.due ? 'over' : r.due - now <= r.soonWin ? 'soon' : 'later';
+  return out.sort((a, b) => a.due - b.due);
+}
+function remWhen(r) {
+  const diff = r.due - Date.now();
+  if (r.isAppt) return diff < 0 ? 'now' : (startOfDay(new Date(r.due)) > startOfDay(new Date()) ? 'tmrw ' : '') + fmtTime(r.due);
+  if (diff <= 0) return diff > -60000 ? 'due now' : 'overdue ' + dur(-diff);
+  if (diff < 12 * H) return 'in ' + dur(diff) + ' · ' + fmtTime(r.due);
+  return fmtDay(r.due);
+}
+function renderReminders() {
+  const list = reminders().filter(r => r.state !== 'later' || r.due - Date.now() < 12 * H).slice(0, 5);
+  $('#remCard').innerHTML = list.length ? `<div class="card"><h3>⏰ Coming up</h3>${list.map(r => `
+    <div class="rem ${r.state}" data-rem="${esc(r.key)}"><div class="em">${r.em}</div>
+      <div class="tx"><b>${esc(r.title)}</b><span>${esc(r.since)}</span></div><div class="when">${esc(remWhen(r))}</div></div>`).join('')}</div>` : '';
+}
+function tileDot(type) {
+  const rs = reminders().filter(r => r.type === type && !r.isAppt);
+  if (rs.some(r => r.state === 'over')) return '<span class="dot"></span>';
+  if (rs.some(r => r.state === 'soon')) return '<span class="dot soon"></span>';
+  return '';
+}
+function checkAlerts() {
+  const seen = LS.get('st_alerted', {}), now = Date.now();
+  for (const r of reminders()) {
+    const alertAt = r.isAppt ? r.due - 60 * 60000 : r.due;
+    const id = r.key + '@' + r.due;
+    if (now >= alertAt && now - alertAt < 6 * H && !seen[id]) {
+      seen[id] = now;
+      const msg = r.isAppt ? `🩺 ${r.title} at ${fmtTime(r.due)}` : `${r.em} Time for: ${r.title}`;
+      toast(msg, r.isAppt ? [] : [['Log it', () => quickFromReminder(r)]]);
+      drawMascot('wow', true); setTimeout(() => drawMascot(null, true), 2500);
+      if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
+      try {
+        if ('Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker)
+          navigator.serviceWorker.ready.then(reg => reg.showNotification('Surya Tracker', { body: msg.replace(/^\S+\s/, ''), icon: 'icons/icon-192.png', tag: r.key }));
+      } catch { }
+    }
+  }
+  for (const k in seen) if (now - seen[k] > 3 * DAY) delete seen[k];
+  LS.set('st_alerted', seen);
+}
+function quickFromReminder(r) {
+  if (r.type === 'meds') { addEvent('meds', { choice: r.choice }); toastFor(lastAdded()); }
+  else if (r.type === 'appt') editSheet(DB[r.id]);
+  else tapType(r.type);
+}
+function addToCalendar(rec) {
+  const d = new Date(rec.ts), end = new Date(t(rec.ts) + H);
+  const f = x => x.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const clean = v => String(v || '').replace(/[\\,;]/g, m => '\\' + m).replace(/\n/g, '\\n');
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Surya Tracker//EN', 'BEGIN:VEVENT',
+    'UID:' + rec.id + '@surya-tracker', 'DTSTAMP:' + f(new Date()), 'DTSTART:' + f(d), 'DTEND:' + f(end),
+    'SUMMARY:' + clean(`${S.baby}: ${rec.data.title || 'Appointment'}`), rec.data.where ? 'LOCATION:' + clean(rec.data.where) : '',
+    rec.note ? 'DESCRIPTION:' + clean(rec.note) : '',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Appointment tomorrow', 'TRIGGER:-P1D', 'END:VALARM',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Appointment in 2 hours', 'TRIGGER:-PT2H', 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
+  const file = new File([ics], 'appointment.ics', { type: 'text/calendar' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file] }).catch(() => { }); return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = 'appointment.ics'; a.click();
 }
 
 // ---------- toast ----------
@@ -470,6 +601,18 @@ function settingsSheet() {
     </div>
 
     <div class="card" style="margin-top:14px">
+      <h3>⏰ Reminders</h3>
+      <div class="toggle"><span class="nm">🍼 Feed every</span><input class="sm" inputmode="decimal" data-r="feed.every" value="${esc(S.rem.feed.every)}"><span class="unit">hrs</span><input type="checkbox" data-r="feed.on" ${S.rem.feed.on ? 'checked' : ''}></div>
+      <div class="toggle"><span class="nm">🛁 Bath every</span><input class="sm" inputmode="decimal" data-r="bath.every" value="${esc(S.rem.bath.every)}"><span class="unit">days</span><input type="checkbox" data-r="bath.on" ${S.rem.bath.on ? 'checked' : ''}></div>
+      <div class="toggle"><span class="nm" style="display:flex;align-items:center;gap:6px">🌅 <input class="sm" style="width:100%;text-align:left" id="medAmIn" value="${esc(S.medAm)}"></span><input class="sm" type="time" style="width:112px;padding:8px 4px" data-r="am.at" value="${esc(S.rem.am.at)}"><input type="checkbox" data-r="am.on" ${S.rem.am.on ? 'checked' : ''}></div>
+      <div class="toggle"><span class="nm" style="display:flex;align-items:center;gap:6px">🌙 <input class="sm" style="width:100%;text-align:left" id="medPmIn" value="${esc(S.medPm)}"></span><input class="sm" type="time" style="width:112px;padding:8px 4px" data-r="pm.at" value="${esc(S.rem.pm.at)}"><input type="checkbox" data-r="pm.on" ${S.rem.pm.on ? 'checked' : ''}></div>
+      <div class="toggle"><span class="nm">🫙 Pump every</span><input class="sm" inputmode="decimal" data-r="pump.every" value="${esc(S.rem.pump.every)}"><span class="unit">hrs</span><input type="checkbox" data-r="pump.on" ${S.rem.pump.on ? 'checked' : ''}></div>
+      <div class="toggle"><span class="nm">🧷 Diaper check every</span><input class="sm" inputmode="decimal" data-r="diaper.every" value="${esc(S.rem.diaper.every)}"><span class="unit">hrs</span><input type="checkbox" data-r="diaper.on" ${S.rem.diaper.on ? 'checked' : ''}></div>
+      <div class="toggle"><span class="nm">🩺 Appointments (1 hr before)</span><input type="checkbox" data-r="appt.on" ${S.rem.appt.on ? 'checked' : ''}></div>
+      <p class="mini" style="margin-top:8px">Reminders show on the home screen and pop up while the app is open. ${'Notification' in window ? (Notification.permission === 'granted' ? 'Phone alerts are allowed ✅' : '<button class="pill" id="notifBtn" style="margin-top:6px">🔔 Allow phone alerts</button>') : ''}</p>
+    </div>
+
+    <div class="card" style="margin-top:14px">
       <h3>☁️ Sync between phones</h3>
       <p class="mini">Status: <b>${esc({ local: 'not set up — saved on this phone only', ok: 'working', busy: 'syncing', off: 'offline', err: 'error' }[syncState])}</b>${syncErr && syncState === 'err' ? '<br>' + esc(syncErr.slice(0, 160)) : ''}</p>
       <div class="field"><label>Supabase project URL</label><input id="urlIn" placeholder="https://xxxx.supabase.co" value="${esc(S.url)}" autocapitalize="off" autocorrect="off"></div>
@@ -495,6 +638,13 @@ function settingsSheet() {
       S.name = sh.querySelector('#nameIn').value.trim() || (sel ? sel.dataset.n : S.name);
       S.baby = sh.querySelector('#babyIn').value.trim() || 'Surya';
       S.birth = sh.querySelector('#birthIn').value;
+      S.medAm = sh.querySelector('#medAmIn').value.trim() || 'Morning med';
+      S.medPm = sh.querySelector('#medPmIn').value.trim() || 'Evening vitamin';
+      sh.querySelectorAll('[data-r]').forEach(i => {
+        const [g, k] = i.dataset.r.split('.');
+        S.rem[g] = Object.assign({}, S.rem[g], { [k]: i.type === 'checkbox' ? i.checked : (k === 'at' ? i.value : (num(i.value) || REM_DEFAULT[g][k])) });
+      });
+      applyMedNames(); LS.set('st_alerted', {});
       const nu = sh.querySelector('#urlIn').value.trim().replace(/\/+$/, ''), nk = sh.querySelector('#keyIn').value.trim();
       if (nu !== S.url || nk !== S.key) { CURSOR = '1970-01-01T00:00:00Z'; LS.set('st_cursor', CURSOR); Object.keys(DB).forEach(id => OUT.add(id)); persist(); }
       S.url = nu; S.key = nk; saveSettings();
@@ -502,6 +652,8 @@ function settingsSheet() {
     sh.querySelector('#syncBtn').onclick = () => { apply(); sync(); toast('Syncing…'); };
     sh.querySelector('#saveSet').onclick = () => { apply(); closeSheet(); render(); sync(); toast('Saved ✨'); };
     sh.querySelector('#closeSet').onclick = closeSheet;
+    const nb = sh.querySelector('#notifBtn');
+    if (nb) nb.onclick = async () => { try { const p = await Notification.requestPermission(); toast(p === 'granted' ? 'Alerts on 🔔' : 'Alerts not allowed'); } catch { toast('This phone needs the app on the Home Screen first'); } };
     const share = sh.querySelector('#shareBtn');
     if (share) share.onclick = async () => {
       const url = setupLink();
@@ -512,7 +664,7 @@ function settingsSheet() {
   });
 }
 function setupLink() {
-  const payload = btoa(unescape(encodeURIComponent(JSON.stringify({ u: S.url, k: S.key, b: S.baby, d: S.birth }))));
+  const payload = btoa(unescape(encodeURIComponent(JSON.stringify({ u: S.url, k: S.key, b: S.baby, d: S.birth, r: S.rem, ma: S.medAm, mp: S.medPm }))));
   return location.origin + location.pathname + '#setup=' + payload;
 }
 function readSetupLink() {
@@ -521,7 +673,7 @@ function readSetupLink() {
   try {
     const p = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
     if (p.u && p.k) { S.url = p.u; S.key = p.k; }
-    if (p.b) S.baby = p.b; if (p.d) S.birth = p.d;
+    if (p.b) S.baby = p.b; if (p.d) S.birth = p.d; if (p.r) S.rem = Object.assign({}, REM_DEFAULT, p.r); if (p.ma) S.medAm = p.ma; if (p.mp) S.medPm = p.mp;
     saveSettings(); CURSOR = '1970-01-01T00:00:00Z'; LS.set('st_cursor', CURSOR);
   } catch (e) { console.warn('bad setup link', e); }
   history.replaceState(null, '', location.pathname);
@@ -591,10 +743,10 @@ async function sync() {
 function exportCSV() {
   const rows = live().slice().sort((a, b) => t(a.ts) - t(b.ts));
   const q = v => { const s = String(v ?? ''); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  const head = ['date', 'time', 'type', 'details', 'oz', 'minutes', 'note', 'logged_by'];
+  const head = ['date', 'time', 'type', 'details', 'breast_milk_ml', 'formula_ml', 'pumped_ml', 'minutes', 'note', 'logged_by'];
   const lines = [head.join(',')].concat(rows.map(r => {
     const d = new Date(r.ts);
-    return [d.toLocaleDateString('en-CA'), fmtTime(d), TYPES[r.type]?.long || TYPES[r.type]?.label || r.type, describe(r), r.data.oz ?? '', r.data.min ?? '', r.note, r.by].map(q).join(',');
+    return [d.toLocaleDateString('en-CA'), fmtTime(d), TYPES[r.type]?.long || TYPES[r.type]?.label || r.type, describe(r), r.data.ml_bm ?? '', r.data.ml_f ?? '', r.type === 'pump' ? (r.data.ml ?? '') : '', r.data.min ?? '', r.note, r.by].map(q).join(',');
   }));
   const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
   const name = `surya-records-${new Date().toLocaleDateString('en-CA')}.csv`;
@@ -622,6 +774,7 @@ $('#exportBtn').onclick = exportCSV;
 $('#sync').onclick = () => (syncState === 'err' || syncState === 'local') ? settingsSheet() : sync();
 document.addEventListener('click', e => {
   const tile = e.target.closest('.tile'); if (tile) return tapType(tile.dataset.type);
+  const rm = e.target.closest('[data-rem]'); if (rm) { const r = reminders().find(x => x.key === rm.dataset.rem); if (r) quickFromReminder(r); return; }
   const it = e.target.closest('[data-id]'); if (it && DB[it.dataset.id]) return editSheet(DB[it.dataset.id]);
   const f = e.target.closest('[data-f]'); if (f) { filter = f.dataset.f; render(); return; }
   const wd = e.target.closest('tr[data-day]'); if (wd) { day = new Date(+wd.dataset.day); render(); }
@@ -631,12 +784,14 @@ window.addEventListener('offline', () => { syncState = S.url ? 'off' : 'local'; 
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { sync(); render(); } });
 setInterval(() => { if (!document.hidden) sync(); }, 30000);
 setInterval(() => { if (!document.hidden && !$('#scrim').classList.contains('show')) render(); }, 60000);
+setInterval(() => { if (!document.hidden) checkAlerts(); }, 20000);
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });
 
 // ---------- boot ----------
 readSetupLink();
+applyMedNames();
 drawMascot();
 render();
 sync();
-if (!S.name) welcomeSheet();
+if (!S.name) welcomeSheet(); else setTimeout(checkAlerts, 1500);

@@ -54,6 +54,30 @@ input,textarea,select{font:inherit;color:var(--ink);-webkit-user-select:text;use
 .mbox.hop .mascot{animation:hop .6s ease}
 .floaty{position:absolute;left:50%;top:10px;font-size:26px;pointer-events:none;animation:floaty 1.2s ease-out forwards}
 @keyframes spin{to{transform:rotate(360deg)}}
+.mascot .snore{transform-box:fill-box;transform-origin:center;animation:snore 2.6s ease-in-out infinite}
+.mascot .spinEye{transform-box:fill-box;transform-origin:center;animation:spin .9s linear infinite}
+.mascot .orbit{transform-box:view-box;transform-origin:100px 60px;animation:spin 2.4s linear infinite}
+.mascot .flies{transform-box:view-box;transform-origin:100px 110px;animation:spin 5s linear infinite}
+.mascot .stink{animation:stink 2.2s ease-in-out infinite}
+.mascot .drip{animation:drip 1.8s ease-in infinite}
+.mbox{touch-action:none;cursor:pointer;-webkit-touch-callout:none}
+.mbox.wiggle .mascot{animation:wiggle .5s ease}
+.mbox.wobble .mascot{animation:wobble 1s ease-in-out infinite}
+.bubble{position:absolute;left:66px;top:-2px;z-index:4;background:#fff;border-radius:16px 16px 16px 4px;padding:6px 11px;font-size:14px;font-weight:600;
+  white-space:nowrap;box-shadow:0 3px 10px rgba(74,52,38,.15);animation:bubbleIn .25s ease;pointer-events:none}
+.bubble.out{animation:bubbleOut .3s ease forwards}
+@keyframes bubbleIn{from{opacity:0;transform:translateY(6px) scale(.8)}}
+@keyframes bubbleOut{to{opacity:0;transform:translateY(-6px) scale(.9)}}
+@keyframes snore{50%{transform:scale(1.7)}}
+@keyframes stink{50%{transform:translateY(-6px);opacity:.4}}
+@keyframes drip{0%{opacity:0;transform:translateY(-3px)}30%{opacity:1}100%{opacity:0;transform:translateY(8px)}}
+@keyframes wiggle{20%{transform:rotate(-10deg) scale(1.05)}40%{transform:rotate(9deg)}60%{transform:rotate(-6deg)}80%{transform:rotate(3deg)}}
+@keyframes wobble{25%{transform:rotate(-12deg)}75%{transform:rotate(12deg)}}
+body.sleepmode{background:radial-gradient(circle at 20% 5%, #E4DDFF 0, transparent 45%),radial-gradient(circle at 90% 25%, #D8E6FF 0, transparent 35%),#EFEAF8}
+body.sleepmode .tabbar{background:rgba(239,234,248,.92)}
+.confetti{position:fixed;inset:0;pointer-events:none;z-index:30;overflow:hidden}
+.confetti i{position:absolute;top:-20px;width:9px;height:14px;border-radius:3px;animation:fall linear forwards}
+@keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
 @keyframes bob{50%{transform:translateY(-3px)}}
 @keyframes zz{50%{opacity:.35;transform:translateY(-3px)}}
 @keyframes hop{30%{transform:translateY(-12px) scale(1.06)}60%{transform:translateY(0) scale(.97)}}

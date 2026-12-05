@@ -165,27 +165,158 @@ function describe(r) {
 
 // ---------- mascot ----------
 function isNight() { const h = new Date().getHours(); return h >= 20 || h < 6; }
-function babyAsleep() { const s = live().find(r => r.type === 'sleep'); return s && s.data.choice === 'asleep'; }
-let curMood = '';
+function babyAsleep() { const s = live().find(r => r.type === 'sleep' && t(r.ts) <= Date.now() + 60000); return !!(s && s.data.choice === 'asleep'); }
+let curMood = '', curHat = '', cheeks = 0.5, tempMood = null, tempTimer = null, partyUntil = 0;
+function stateMood() {
+  if (babyAsleep()) return 'asleep';
+  const rs = typeof reminders === 'function' ? reminders() : [];
+  if (rs.some(r => r.key === 'feed' && r.state === 'over')) return 'hungry';
+  const ld = live().find(r => r.type === 'diaper' && t(r.ts) <= Date.now() + 60000);
+  const dh = S.rem?.diaper?.on ? +S.rem.diaper.every || 3 : 3;
+  if (ld && Date.now() - t(ld.ts) > dh * H) return 'stinky';
+  return isNight() ? 'sleepy' : 'happy';
+}
+function hatNow() {
+  if (Date.now() < partyUntil || todayDateMilestone()) return 'party';
+  return babyAsleep() ? 'night' : '';
+}
 function drawMascot(mood, force) {
-  mood = mood || (babyAsleep() || isNight() ? 'sleepy' : 'happy');
-  if (mood === curMood && !force) return;
-  curMood = mood;
+  const base = stateMood();
+  mood = mood || tempMood || base;
+  const hat = mood === 'asleep' || (base === 'asleep' && mood !== 'dizzy') ? (hatNow() === 'party' ? 'party' : 'night') : hatNow();
+  document.body.classList.toggle('sleepmode', base === 'asleep');
+  if (mood === curMood && hat === curHat && !force) return;
+  const prevBase = curMood;
+  curMood = mood; curHat = hat;
   const box = $('#mbox');
   box.querySelectorAll('svg').forEach(x => x.remove());
-  box.insertAdjacentHTML('afterbegin', mascotSVG(mood, 'hdr', true));
+  box.insertAdjacentHTML('afterbegin', mascotSVG(mood, 'hdr', true, { cheeks, hat }));
+  box.classList.toggle('wobble', mood === 'dizzy');
+  if (!tempMood && mood !== prevBase) {
+    if (mood === 'hungry') say(`I'm hungry! 🍼`, 3500);
+    if (mood === 'stinky') say('Pee-yoo! Change me 🧷', 3500);
+  }
 }
-let reactTimer;
+function setTemp(mood, ms) {
+  tempMood = mood; drawMascot(mood);
+  clearTimeout(tempTimer); tempTimer = setTimeout(() => { tempMood = null; drawMascot(); }, ms);
+}
+function say(text, ms = 2200) {
+  const box = $('#mbox');
+  box.querySelectorAll('.bubble').forEach(b => b.remove());
+  const b = document.createElement('div'); b.className = 'bubble'; b.textContent = text; box.appendChild(b);
+  setTimeout(() => { b.classList.add('out'); setTimeout(() => b.remove(), 320); }, ms);
+}
+function floaty(ch, dx = 0) {
+  const f = document.createElement('div'); f.className = 'floaty'; f.textContent = ch;
+  f.style.left = `calc(50% + ${dx}px)`;
+  $('#mbox').appendChild(f); setTimeout(() => f.remove(), 1300);
+}
+function setCheeks(v) {
+  cheeks = Math.max(0.5, Math.min(1, v));
+  $('#mbox').querySelectorAll('.cheek').forEach(c => {
+    c.setAttribute('rx', 9 + cheeks * 3); c.setAttribute('ry', 5.8 + cheeks * 2); c.setAttribute('opacity', 0.25 + cheeks * 0.6);
+  });
+}
+setInterval(() => { if (cheeks > 0.5) setCheeks(cheeks - 0.06); }, 1500);
+
+const REACT = {
+  bath: ['so fresh! 🫧', ['🫧', '🫧', '🦆']], diaper: ['aaah, fresh ✨', ['✨', '💫']], feed: ['yum yum! 🥛', ['🥛', '💛']],
+  pump: ['liquid gold! 🌟', ['🌟', '💛']], meds: ['all done! 💊', ['⭐']], tummy: ['look, I\'m strong! 💪', ['💪', '🐢']],
+  growth: ['I\'m getting big! 📏', ['🌱']], appt: ['noted! 🩺', ['📌']], note: ['aww 📝', ['💕']]
+};
 function react(type, data) {
   const box = $('#mbox');
-  drawMascot('wow');
+  let [line, fl] = REACT[type] || ['yay! 💛', ['💛']];
+  if (type === 'diaper' && (data?.choice === 'dirty' || data?.choice === 'both')) { line = 'phew! all clean ✨'; fl = ['💩', '✨']; }
+  if (type === 'sleep') { line = data?.choice === 'asleep' ? 'nite nite 🌙' : 'good morning! ☀️'; fl = data?.choice === 'asleep' ? ['💤', '🌙'] : ['🌞', '✨']; }
+  if (type === 'feed' && data?.choice !== 'bottle') { line = 'mmm, milk! 🤱'; }
+  setTemp(type === 'sleep' && data?.choice === 'asleep' ? 'asleep' : 'wow', 1800);
   box.classList.remove('hop'); void box.offsetWidth; box.classList.add('hop');
-  const f = document.createElement('div');
-  f.className = 'floaty';
-  f.textContent = type === 'diaper' && data?.choice === 'dirty' ? '💩' : type === 'sleep' && data?.choice === 'asleep' ? '💤' : ['💛', '✨', '🧡', '💕'][Math.floor(Math.random() * 4)];
-  box.appendChild(f); setTimeout(() => f.remove(), 1300);
-  clearTimeout(reactTimer); reactTimer = setTimeout(() => { reactTimer = null; drawMascot(); }, 1800);
+  fl.forEach((c, i) => setTimeout(() => floaty(c, (i - (fl.length - 1) / 2) * 26), i * 160));
+  say(line, 1900);
   if (navigator.vibrate) navigator.vibrate(15);
+}
+
+// tickle (tap) and pet (rub) gestures
+(function gestures() {
+  const box = $('#mbox');
+  let down = null, dist = 0, lastHeart = 0, taps = [];
+  const TICKLE = ['hee hee! 🤭', 'that tickles!', 'again! again!', 'hi there! ☀️', 'teehee 💛', 'boop! 👃'];
+  box.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY }; dist = 0; lastHeart = 0; box.setPointerCapture?.(e.pointerId); });
+  box.addEventListener('pointermove', e => {
+    if (!down) return;
+    dist += Math.hypot(e.clientX - down.x, e.clientY - down.y); down = { x: e.clientX, y: e.clientY };
+    if (dist - lastHeart > 28) {
+      lastHeart = dist; setCheeks(cheeks + 0.07);
+      floaty(['💕', '💖', '💗'][Math.floor(Math.random() * 3)], (Math.random() - .5) * 50);
+      if (curMood !== 'giggle' && curMood !== 'asleep') setTemp('giggle', 900);
+      if (dist > 140 && dist < 175) say(curMood === 'asleep' || stateMood() === 'asleep' ? 'mmm… 💤' : 'mmm, cozy 💕', 1600);
+    }
+  });
+  const end = () => {
+    if (!down) return;
+    const wasTap = dist < 12; down = null;
+    if (!wasTap) return;
+    const now = Date.now(); taps = taps.filter(x => now - x < 2000); taps.push(now);
+    box.classList.remove('wiggle'); void box.offsetWidth; box.classList.add('wiggle');
+    const base = stateMood();
+    if (taps.length >= 5) { taps = []; setTemp('dizzy', 2200); say('wheee~ 😵‍💫', 2000); return; }
+    if (base === 'asleep') { say('shhh… sleeping 😴', 1500); return; }
+    if (base === 'hungry' && Math.random() < .6) { setTemp('hungry', 1200); say('feed me pleeease 🍼', 1600); return; }
+    if (base === 'stinky' && Math.random() < .6) { setTemp('stinky', 1200); say('change me! 😖', 1600); return; }
+    setTemp('giggle', 1100); say(TICKLE[Math.floor(Math.random() * TICKLE.length)], 1500);
+    floaty(['✨', '💛', '😆'][Math.floor(Math.random() * 3)], (Math.random() - .5) * 40);
+  };
+  box.addEventListener('pointerup', end); box.addEventListener('pointercancel', () => { down = null; });
+})();
+
+// ---------- milestones & confetti ----------
+function confetti(n = 70) {
+  const c = document.createElement('div'); c.className = 'confetti';
+  const cols = ['#FFC449', '#FF8FA3', '#9FE3C5', '#A9B8FF', '#FFB347', '#8FD0FF'];
+  for (let i = 0; i < n; i++) {
+    const p = document.createElement('i');
+    p.style.left = Math.random() * 100 + '%'; p.style.background = cols[i % cols.length];
+    p.style.animationDuration = 2.2 + Math.random() * 2 + 's'; p.style.animationDelay = Math.random() * .8 + 's';
+    if (i % 3 === 0) p.style.borderRadius = '50%';
+    c.appendChild(p);
+  }
+  document.body.appendChild(c); setTimeout(() => c.remove(), 5500);
+}
+function celebrate(text) {
+  partyUntil = Date.now() + 8000; drawMascot(null, true); setTimeout(() => drawMascot(null, true), 8100);
+  confetti(); say('🎉 yay!', 2500);
+  setTimeout(() => toast('🎉 ' + text), 300);
+}
+function todayDateMilestone() {
+  if (!S.birth) return null;
+  const b = new Date(S.birth + 'T00:00:00'), today = startOfDay(new Date());
+  const days = Math.round((today - b) / DAY);
+  if (days <= 0) return null;
+  const nm = S.baby || 'Baby';
+  if (days === 100) return { id: 'd100', text: `${nm} is 100 days old today!` };
+  if ([7, 14, 21].includes(days)) return { id: 'w' + days / 7, text: `${nm} is ${days / 7} week${days > 7 ? 's' : ''} old today!` };
+  const months = (today.getFullYear() - b.getFullYear()) * 12 + today.getMonth() - b.getMonth();
+  const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
+  if (months >= 1 && today.getDate() === Math.min(b.getDate(), lastDay))
+    return { id: 'm' + months, text: months % 12 === 0 ? `Happy ${months / 12}${months === 12 ? 'st' : ''} birthday, ${nm}! 🎂` : `${nm} is ${months} month${months > 1 ? 's' : ''} old today! 🎂` };
+  return null;
+}
+function checkDateMilestone() {
+  const m = todayDateMilestone(); if (!m) return;
+  const seen = LS.get('st_milestones', {}); if (seen[m.id]) return;
+  seen[m.id] = Date.now(); LS.set('st_milestones', seen); celebrate(m.text);
+}
+const COUNT_MS = { feed: [1, 50, 100, 250, 500, 1000], diaper: [1, 100, 250, 500, 1000], bath: [1, 10, 25, 50] };
+const COUNT_WORD = { feed: 'feed', diaper: 'diaper change', bath: 'bath' };
+function checkCountMilestone(type) {
+  const steps = COUNT_MS[type]; if (!steps) return;
+  const n = live().filter(r => r.type === type).length;
+  if (!steps.includes(n)) return;
+  const id = `c-${type}-${n}`, seen = LS.get('st_milestones', {}); if (seen[id]) return;
+  seen[id] = Date.now(); LS.set('st_milestones', seen);
+  setTimeout(() => celebrate(n === 1 ? `First ${COUNT_WORD[type]} logged in Surya Tracker!` : `${n}th ${COUNT_WORD[type]} logged! You're doing amazing 💛`), 1900);
 }
 
 // ---------- summaries ----------
@@ -225,7 +356,7 @@ function summarize(dayStart) {
 function render() {
   $('#hello').textContent = `Hi ${S.baby || 'baby'} ☀️`;
   $('#age').textContent = babyAge();
-  if (!reactTimer) drawMascot();
+  drawMascot();
   if (view === 'home') renderHome(); else renderRecords();
   renderSync();
 }
@@ -385,7 +516,7 @@ function tapType(type) {
 let _last = null;
 const lastAdded = () => _last;
 const _addEvent = addEvent;
-addEvent = function (type, data, ts) { _last = _addEvent(type, data, ts); return _last; };
+addEvent = function (type, data, ts) { _last = _addEvent(type, data, ts); checkCountMilestone(type); return _last; };
 
 function editSheet(rec) {
   const T = TYPES[rec.type];
@@ -440,7 +571,7 @@ function editSheet(rec) {
         const wasNew = rec._new; delete rec._new;
         if (wasNew) rec.by = S.name || '';
         put(rec); closeSheet();
-        if (wasNew) { react(rec.type, d); rec.type === 'appt' ? toast('🩺 Appointment saved', [['📅 Add to Calendar', () => addToCalendar(DB[rec.id])]]) : toast(`${T.em} Saved!`); }
+        if (wasNew) { react(rec.type, d); checkCountMilestone(rec.type); rec.type === 'appt' ? toast('🩺 Appointment saved', [['📅 Add to Calendar', () => addToCalendar(DB[rec.id])]]) : toast(`${T.em} Saved!`); }
       };
       const cal = sh.querySelector('#calBtn');
       if (cal) cal.onclick = () => addToCalendar(rec);
@@ -512,7 +643,7 @@ function checkAlerts() {
       seen[id] = now;
       const msg = r.isAppt ? `🩺 ${r.title} at ${fmtTime(r.due)}` : `${r.em} Time for: ${r.title}`;
       toast(msg, r.isAppt ? [] : [['Log it', () => quickFromReminder(r)]]);
-      drawMascot('wow', true); setTimeout(() => drawMascot(null, true), 2500);
+      setTemp('wow', 2500);
       if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
       try {
         if ('Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker)
@@ -784,7 +915,7 @@ window.addEventListener('offline', () => { syncState = S.url ? 'off' : 'local'; 
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { sync(); render(); } });
 setInterval(() => { if (!document.hidden) sync(); }, 30000);
 setInterval(() => { if (!document.hidden && !$('#scrim').classList.contains('show')) render(); }, 60000);
-setInterval(() => { if (!document.hidden) checkAlerts(); }, 20000);
+setInterval(() => { if (!document.hidden) { checkAlerts(); checkDateMilestone(); } }, 20000);
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });
 
@@ -794,4 +925,4 @@ applyMedNames();
 drawMascot();
 render();
 sync();
-if (!S.name) welcomeSheet(); else setTimeout(checkAlerts, 1500);
+if (!S.name) welcomeSheet(); else { setTimeout(checkAlerts, 1500); setTimeout(checkDateMilestone, 900); }

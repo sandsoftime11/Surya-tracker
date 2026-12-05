@@ -750,6 +750,7 @@ function settingsSheet() {
     <div class="card" style="margin-top:14px">
       <h3>☁️ Sync between phones</h3>
       <p class="mini">Status: <b>${esc({ local: 'not set up — saved on this phone only', ok: 'working', busy: 'syncing', off: 'offline', err: 'error' }[syncState])}</b>${syncErr && syncState === 'err' ? '<br>' + esc(syncErr.slice(0, 160)) : ''}</p>
+      <div class="field"><label>Got a setup link? Paste it here</label><input id="setupIn" placeholder="https://…#setup=…" autocapitalize="off" autocorrect="off"></div>
       <div class="field"><label>Supabase project URL</label><input id="urlIn" placeholder="https://xxxx.supabase.co" value="${esc(S.url)}" autocapitalize="off" autocorrect="off"></div>
       <div class="field"><label>Supabase anon / publishable key</label><input id="keyIn" placeholder="eyJ… or sb_publishable_…" value="${esc(S.key)}" autocapitalize="off" autocorrect="off"></div>
       <div class="btnrow">
@@ -769,6 +770,8 @@ function settingsSheet() {
     sh.querySelectorAll('[data-n]').forEach(b => b.onclick = () => { sh.querySelectorAll('[data-n]').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); sh.querySelector('#nameIn').value = ''; });
     sh.querySelector('#sqlBtn').onclick = () => sh.querySelector('#sqlBox').classList.toggle('hidden');
     const apply = () => {
+      const st = sh.querySelector('#setupIn').value.trim();
+      if (st && applySetup(st)) { sh.querySelector('#urlIn').value = S.url; sh.querySelector('#keyIn').value = S.key; }
       const sel = sh.querySelector('[data-n].sel');
       S.name = sh.querySelector('#nameIn').value.trim() || (sel ? sel.dataset.n : S.name);
       S.baby = sh.querySelector('#babyIn').value.trim() || 'Surya';
@@ -792,7 +795,7 @@ function settingsSheet() {
     const share = sh.querySelector('#shareBtn');
     if (share) share.onclick = async () => {
       const url = setupLink();
-      const text = `Here's the Surya Tracker ☀️ Open this link in Safari, then Share → Add to Home Screen:\n${url}`;
+      const text = `Here's the Surya Tracker ☀️ Open this link in Chrome or Safari, then tap Share → Add to Home Screen:\n${url}`;
       try { if (navigator.share) { await navigator.share({ title: 'Surya Tracker', text }); return; } } catch (e) { if (e.name === 'AbortError') return; }
       try { await navigator.clipboard.writeText(url); toast('Link copied — paste it to your partner 💌'); } catch { prompt('Copy this link:', url); }
     };
@@ -802,17 +805,26 @@ function setupLink() {
   const payload = btoa(unescape(encodeURIComponent(JSON.stringify({ u: S.url, k: S.key, b: S.baby, d: S.birth, r: S.rem, ma: S.medAm, mp: S.medPm }))));
   return location.origin + location.pathname + '#setup=' + payload;
 }
-function readSetupLink() {
-  const m = location.hash.match(/setup=([^&]+)/);
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function applySetup(text) {
+  const m = String(text || '').match(/setup=([A-Za-z0-9+/=_-]+)/);
   if (!m) return false;
   try {
     const p = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
+    const changed = p.u && p.k && (p.u !== S.url || p.k !== S.key);
     if (p.u && p.k) { S.url = p.u; S.key = p.k; }
-    if (p.b) S.baby = p.b; if (p.d) S.birth = p.d; if (p.r) S.rem = Object.assign({}, REM_DEFAULT, p.r); if (p.ma) S.medAm = p.ma; if (p.mp) S.medPm = p.mp;
-    saveSettings(); CURSOR = '1970-01-01T00:00:00Z'; LS.set('st_cursor', CURSOR);
-  } catch (e) { console.warn('bad setup link', e); }
-  history.replaceState(null, '', location.pathname);
-  return true;
+    if (changed) { if (p.b) S.baby = p.b; if (p.d) S.birth = p.d; if (p.r) S.rem = Object.assign({}, REM_DEFAULT, p.r); if (p.ma) S.medAm = p.ma; if (p.mp) S.medPm = p.mp; }
+    saveSettings();
+    if (changed) { CURSOR = '1970-01-01T00:00:00Z'; LS.set('st_cursor', CURSOR); Object.keys(DB).forEach(id => OUT.add(id)); persist(); }
+    return true;
+  } catch (e) { console.warn('bad setup link', e); return false; }
+}
+function readSetupLink() {
+  const ok = applySetup(location.hash);
+  // Keep the link in the address bar while in the browser, so "Add to Home Screen" carries it into the app.
+  if (ok && isStandalone()) history.replaceState(null, '', location.pathname);
+  if (ok && !isStandalone()) setTimeout(() => toast('Connected ☁️ Now tap Share → Add to Home Screen'), 1200);
+  return ok;
 }
 function welcomeSheet() {
   openSheet(`<div style="width:130px;height:130px;margin:0 auto">${mascotSVG('happy', 'welcome', true)}</div>
@@ -820,8 +832,13 @@ function welcomeSheet() {
     <p class="hint" style="text-align:center">Who's using this phone? Every log shows who added it.</p>
     ${knownNames().length ? `<div class="choices">${knownNames().map((n, i) => `<button class="choice" data-n="${esc(n)}" style="background:${i % 2 ? '#FFD9E3' : '#DCEEFF'}"><span class="em">${i % 2 ? '👩' : '👨'}</span>${esc(n)}</button>`).join('')}</div>` : ''}
     <div class="field"><input id="otherName" placeholder="Your name (e.g. Mom, Dad)"></div>
+    ${S.url ? '' : `<div class="field"><input id="welcomeSetup" placeholder="Setup link from your partner (optional)" autocapitalize="off" autocorrect="off"></div>`}
     <button class="pill pri" id="goBtn" style="width:100%">Let's go ☀️</button>`, sh => {
-    const done = n => { S.name = n; saveSettings(); closeSheet(); render(); };
+    const done = n => {
+      const ws = sh.querySelector('#welcomeSetup');
+      if (ws && ws.value.trim() && !applySetup(ws.value.trim())) { toast("That setup link didn't work — check you copied all of it"); return; }
+      S.name = n; saveSettings(); closeSheet(); render(); sync();
+    };
     sh.querySelectorAll('[data-n]').forEach(b => b.onclick = () => done(b.dataset.n));
     sh.querySelector('#goBtn').onclick = () => done(sh.querySelector('#otherName').value.trim() || 'Parent');
   });

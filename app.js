@@ -54,7 +54,8 @@ const TYPES = {
   },
   appt: {
     label: 'Appt', long: 'Appointment', em: '🩺', color: '#F1EAFF', ask: true,
-    fields: [{ k: 'title', l: 'What', t: 'text', ph: 'e.g. 1-month checkup' }, { k: 'where', l: 'Where / who', t: 'text', ph: 'Clinic, doctor…' }]
+    fields: [{ k: 'title', l: 'What', t: 'text', ph: 'e.g. 1-month checkup' }, { k: 'where', l: 'Where / who', t: 'text', ph: 'Clinic, doctor…' },
+      { k: 'status', l: 'Status', t: 'seg', opts: ['Booked', 'To be booked'], keep: true }]
   },
   note: { label: 'Note', em: '📝', color: '#FFF', ask: true, fields: [] }
 };
@@ -156,7 +157,7 @@ function describe(r) {
       if (d.len) bits.push(d.len + ' in long'); if (d.head) bits.push('head ' + d.head + ' in');
       break;
     }
-    case 'appt': bits.push(d.title || 'Appointment'); if (d.where) bits.push(d.where); break;
+    case 'appt': bits.push((d.status === 'To be booked' ? 'To book: ' : '') + (d.title || 'Appointment')); if (d.where) bits.push(d.where); break;
     case 'note': bits.push(r.note ? r.note.slice(0, 60) : 'Note'); break;
     default: bits.push(T.label);
   }
@@ -378,7 +379,7 @@ function tileSub(type) {
   return esc(ago(last.ts)) + extra;
 }
 function nextAppt() {
-  return live().filter(r => r.type === 'appt' && t(r.ts) > Date.now() - 3600000).sort((a, b) => t(a.ts) - t(b.ts))[0];
+  return live().filter(r => r.type === 'appt' && r.data.status !== 'To be booked' && t(r.ts) > Date.now() - 3600000).sort((a, b) => t(a.ts) - t(b.ts))[0];
 }
 
 function renderHome() {
@@ -462,7 +463,7 @@ function renderRecords() {
   const ap = live().filter(r => r.type === 'appt').sort((a, b) => t(a.ts) - t(b.ts));
   const up = ap.filter(r => t(r.ts) > Date.now() - 3600000), past = ap.filter(r => t(r.ts) <= Date.now() - 3600000).reverse().slice(0, 5);
   $('#apptList').innerHTML = (up.length || past.length)
-    ? (up.length ? up.map(r => itemHTML(r).replace(esc(fmtTime(r.ts)) + '<br>', esc(fmtDay(r.ts)) + '<br>')).join('') : '<div class="empty">No upcoming appointments</div>')
+    ? (up.length ? up.map(r => itemHTML(r).replace(esc(fmtTime(r.ts)) + '<br>', (r.data.status === 'To be booked' ? '~' + esc(fmtDay(r.ts)) + '<br>' : esc(fmtDay(r.ts)) + ' ' + esc(fmtTime(r.ts)) + '<br>'))).join('') : '<div class="empty">No upcoming appointments</div>')
       + (past.length ? `<div class="mini" style="margin:10px 0 0 2px">Past</div>` + past.map(itemHTML).join('') : '')
     : `<div class="empty">No appointments yet — add one with the 🩺 button</div>`;
 }
@@ -544,7 +545,7 @@ function editSheet(rec) {
       <div class="btnrow" style="margin-top:14px">
         <button class="pill pri" id="saveBtn" style="flex:1">${isNew ? 'Save' : 'Save changes'}</button>
         ${!isNew ? '<button class="pill danger" id="delBtn">Delete</button>' : ''}
-        ${rec.type === 'appt' && !isNew ? '<button class="pill" id="calBtn" style="width:100%">📅 Add to iPhone Calendar (with alerts)</button>' : ''}
+        ${rec.type === 'appt' && !isNew && rec.data.status !== 'To be booked' ? '<button class="pill" id="calBtn" style="width:100%">📅 Add to iPhone Calendar (with alerts)</button>' : ''}
         <button class="pill" id="cancelBtn">Cancel</button>
       </div>`, sh => {
       const grabInputs = () => {
@@ -613,7 +614,10 @@ function reminders() {
     if (done) due = +atToday(R[k].at, addDays(today, 1));
     out.push({ key: k, type: 'meds', choice: k, em: k === 'am' ? '🌅' : '🌙', title: name, due, since: done ? 'given today ✅' : 'not given yet today', soonWin: 60 * 60000 });
   }
-  if (R.appt.on) for (const a of live().filter(r => r.type === 'appt' && t(r.ts) > now - H && t(r.ts) < now + 2 * DAY)) {
+  for (const a of live().filter(r => r.type === 'appt' && r.data.status === 'To be booked')) {
+    out.push({ key: 'book:' + a.id, type: 'appt', id: a.id, em: '📌', title: 'Book: ' + (a.data.title || 'appointment'), due: t(a.ts) - 7 * DAY, since: 'needed around ' + fmtDay(a.ts), soonWin: 3 * DAY, isBook: true });
+  }
+  if (R.appt.on) for (const a of live().filter(r => r.type === 'appt' && r.data.status !== 'To be booked' && t(r.ts) > now - H && t(r.ts) < now + 2 * DAY)) {
     out.push({ key: 'appt:' + a.id, type: 'appt', id: a.id, em: '🩺', title: a.data.title || 'Appointment', due: t(a.ts), since: a.data.where || '', soonWin: 3 * H, isAppt: true });
   }
   for (const r of out) r.state = now >= r.due ? 'over' : r.due - now <= r.soonWin ? 'soon' : 'later';
@@ -621,13 +625,14 @@ function reminders() {
 }
 function remWhen(r) {
   const diff = r.due - Date.now();
+  if (r.isBook) return diff <= 0 ? 'book now' : 'in ' + Math.ceil(diff / DAY) + 'd';
   if (r.isAppt) return diff < 0 ? 'now' : (startOfDay(new Date(r.due)) > startOfDay(new Date()) ? 'tmrw ' : '') + fmtTime(r.due);
   if (diff <= 0) return diff > -60000 ? 'due now' : 'overdue ' + dur(-diff);
   if (diff < 12 * H) return 'in ' + dur(diff) + ' · ' + fmtTime(r.due);
   return fmtDay(r.due);
 }
 function renderReminders() {
-  const list = reminders().filter(r => r.state !== 'later' || r.due - Date.now() < 12 * H).slice(0, 5);
+  const list = reminders().filter(r => r.state !== 'later' || r.due - Date.now() < 12 * H).slice(0, 6);
   $('#remCard').innerHTML = list.length ? `<div class="card"><h3>⏰ Coming up</h3>${list.map(r => `
     <div class="rem ${r.state}" data-rem="${esc(r.key)}"><div class="em">${r.em}</div>
       <div class="tx"><b>${esc(r.title)}</b><span>${esc(r.since)}</span></div><div class="when">${esc(remWhen(r))}</div></div>`).join('')}</div>` : '';
@@ -645,8 +650,8 @@ function checkAlerts() {
     const id = r.key + '@' + r.due;
     if (now >= alertAt && now - alertAt < 6 * H && !seen[id]) {
       seen[id] = now;
-      const msg = r.isAppt ? `🩺 ${r.title} at ${fmtTime(r.due)}` : `${r.em} Time for: ${r.title}`;
-      toast(msg, r.isAppt ? [] : [['Log it', () => quickFromReminder(r)]]);
+      const msg = r.isAppt ? `🩺 ${r.title} at ${fmtTime(r.due)}` : r.isBook ? `📌 Time to ${r.title.toLowerCase()} (${r.since})` : `${r.em} Time for: ${r.title}`;
+      toast(msg, r.isAppt || r.isBook ? [] : [['Log it', () => quickFromReminder(r)]]);
       setTemp('wow', 2500);
       if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
       try {

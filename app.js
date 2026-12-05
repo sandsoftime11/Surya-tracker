@@ -73,7 +73,7 @@ function applyMedNames() { TYPES.meds.choices[0].l = S.medAm || 'Morning med'; T
 let DB = LS.get('st_events', {});
 let OUT = new Set(LS.get('st_outbox', []));
 let CURSOR = LS.get('st_cursor', '1970-01-01T00:00:00Z');
-let view = 'home', day = startOfDay(new Date()), filter = 'all';
+let view = 'home', day = startOfDay(new Date()), filter = 'all', recView = 'day';
 let syncState = 'local', syncErr = '', lastSync = null, syncing = false, again = false;
 
 const saveSettings = () => LS.set('st_settings', S);
@@ -426,6 +426,10 @@ function itemHTML(r) {
 }
 
 function renderRecords() {
+  document.querySelectorAll('[data-rv]').forEach(b => b.classList.toggle('sel', b.dataset.rv === recView));
+  $('#dayView').classList.toggle('hidden', recView !== 'day');
+  $('#chartsView').classList.toggle('hidden', recView !== 'charts');
+  if (recView === 'charts') { if (typeof renderCharts === 'function') renderCharts($('#chartsView')); return; }
   const today = startOfDay(new Date());
   const isToday = +day === +today;
   $('#dayLabel').innerHTML = `${esc(isToday ? 'Today' : +day === +addDays(today, -1) ? 'Yesterday' : fmtDay(day))}<small>${esc(day.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }))}</small>`;
@@ -907,6 +911,8 @@ document.addEventListener('click', e => {
   const tile = e.target.closest('.tile'); if (tile) return tapType(tile.dataset.type);
   const rm = e.target.closest('[data-rem]'); if (rm) { const r = reminders().find(x => x.key === rm.dataset.rem); if (r) quickFromReminder(r); return; }
   const it = e.target.closest('[data-id]'); if (it && DB[it.dataset.id]) return editSheet(DB[it.dataset.id]);
+  const rv = e.target.closest('[data-rv]'); if (rv) { recView = rv.dataset.rv; render(); return; }
+  const rg = e.target.closest('[data-range]'); if (rg) { chartRange = +rg.dataset.range; render(); return; }
   const f = e.target.closest('[data-f]'); if (f) { filter = f.dataset.f; render(); return; }
   const wd = e.target.closest('tr[data-day]'); if (wd) { day = new Date(+wd.dataset.day); render(); }
 });

@@ -162,6 +162,30 @@ table.week tr.cur td:first-child{border-radius:10px 0 0 10px}table.week tr.cur t
 .pill.danger{background:#FFE3E3;color:#C24848;box-shadow:0 3px 0 #F5C9C9}
 .pill:active{transform:translateY(2px);box-shadow:none}
 
+/* charts */
+.segtop{display:flex;background:#fff;border-radius:18px;padding:4px;margin-top:12px;box-shadow:0 2px 0 var(--line)}
+.segtop button{flex:1;padding:9px;border-radius:14px;font-weight:600;color:var(--soft)}
+.segtop button.sel{background:var(--butter);color:var(--ink)}
+#chartsView .filters{margin-top:12px}
+.ccard{padding:14px 12px 10px}
+.chead{display:flex;gap:10px;align-items:center;margin:0 4px 6px}
+.chead .cem{width:38px;height:38px;border-radius:14px;background:var(--bg);display:grid;place-items:center;font-size:21px;flex:none}
+.chead b{display:block;font-size:16px;font-weight:600}
+.chead span{font-size:12.5px;color:var(--soft);font-weight:500}
+.chart{width:100%;height:auto;display:block;overflow:visible;font-family:var(--font)}
+.chart .ax{font-size:10px;fill:var(--soft);font-weight:500}
+.chart .ax.today{fill:var(--ink);font-weight:600}
+.chart .val{font-size:11px;fill:var(--ink);font-weight:600}
+.chart .avg{font-size:9.5px;fill:var(--soft);font-weight:500}
+.legend{display:flex;gap:14px;flex-wrap:wrap;margin:0 6px 4px;font-size:12.5px;font-weight:500;color:var(--ink)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:12px;height:12px;border-radius:4px;display:inline-block}
+.legend i.dot{border-radius:50%}.legend i.dia{width:9px;height:9px;border-radius:2px;transform:rotate(45deg)}.legend i.bar{width:18px;height:9px;border-radius:5px}
+.cempty{text-align:center;color:var(--soft);font-weight:500;font-size:13.5px;padding:8px 0 12px}
+.ctip{position:absolute;z-index:40;background:var(--ink);color:#fff;border-radius:14px;padding:8px 12px;font-size:12.5px;font-weight:500;
+  box-shadow:0 6px 18px rgba(74,52,38,.25);pointer-events:none;animation:pop .15s ease;max-width:220px}
+.ctip b{display:block;font-weight:600;font-size:13px;margin-bottom:2px}.ctip span{display:block;opacity:.9}
+
 /* tabbar */
 .tabbar{position:fixed;left:0;right:0;bottom:0;padding:8px 24px calc(8px + env(safe-area-inset-bottom));
   background:rgba(255,248,238,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);display:flex;justify-content:center;gap:12px;z-index:5}
@@ -229,6 +253,9 @@ pre.sql{background:#fff;border-radius:14px;padding:10px;font-size:11px;white-spa
   </main>
 
   <main id="records" class="hidden">
+    <div class="segtop"><button data-rv="day" class="sel">📅 Day</button><button data-rv="charts">📊 Charts</button></div>
+    <div id="chartsView" class="hidden"></div>
+    <div id="dayView">
     <div class="daynav">
       <button class="iconbtn" id="prevDay" aria-label="Previous day">‹</button>
       <b id="dayLabel"></b>
@@ -244,6 +271,7 @@ pre.sql{background:#fff;border-radius:14px;padding:10px;font-size:11px;white-spa
     <div class="btnrow" style="margin:6px 0 20px">
       <button class="pill" id="exportBtn">⬇️ Export all records (CSV)</button>
     </div>
+    </div>
   </main>
 </div>
 
@@ -257,5 +285,6 @@ pre.sql{background:#fff;border-radius:14px;padding:10px;font-size:11px;white-spa
 
 <script src="mascot.js"></script>
 <script src="app.js"></script>
+<script src="charts.js"></script>
 </body>
 </html>

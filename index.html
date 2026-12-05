@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Surya Tracker</title>
+<meta name="theme-color" content="#FFF3E0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Surya">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+:root{
+  --bg:#FFF8EE; --card:#FFFFFF; --ink:#4A3426; --soft:#8C7566; --line:#F3E4D3;
+  --sun:#FFC449; --sun2:#FFB347; --peach:#FFE1CC; --pink:#FFD9E3; --mint:#D3F2E3;
+  --sky:#DCEEFF; --lav:#E9E1FC; --butter:#FFF0B8; --rose:#FF8FA3;
+  --r:22px;
+  --font: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, -apple-system, sans-serif;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);}
+body{min-height:100dvh;padding:env(safe-area-inset-top) 0 calc(78px + env(safe-area-inset-bottom));
+  background:
+    radial-gradient(circle at 15% 8%, #FFEFD2 0, transparent 38%),
+    radial-gradient(circle at 92% 30%, #FFE6EE 0, transparent 30%),
+    var(--bg);
+  background-attachment:fixed; -webkit-user-select:none; user-select:none;}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+input,textarea,select{font:inherit;color:var(--ink);-webkit-user-select:text;user-select:text}
+.wrap{max-width:520px;margin:0 auto;padding:0 16px}
+
+/* header */
+.hero{display:flex;align-items:center;gap:10px;padding:10px 0 4px}
+.hero .mbox{width:96px;height:96px;flex:none;position:relative}
+.hero h1{margin:0;font-size:26px;font-weight:800;letter-spacing:-.3px}
+.hero .sub{color:var(--soft);font-size:14px;font-weight:600;margin-top:2px}
+.hero .grow{flex:1;min-width:0}
+.iconbtn{width:40px;height:40px;border-radius:14px;background:#fff;display:grid;place-items:center;font-size:19px;box-shadow:0 2px 0 var(--line)}
+.sync{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:var(--soft);margin-top:4px}
+.sync i{width:8px;height:8px;border-radius:50%;background:#ccc;display:inline-block}
+.sync.ok i{background:#5CCB8F}.sync.busy i{background:var(--sun);animation:pulse 1s infinite}
+.sync.err i{background:#FF7A7A}.sync.off i{background:#B9B0A8}.sync.local i{background:#C9B8FF}
+
+/* mascot animation */
+.mascot{width:100%;height:100%;overflow:visible}
+.mascot.anim .rays{transform-origin:100px 100px;animation:spin 40s linear infinite}
+.mascot.anim .bob{animation:bob 3.2s ease-in-out infinite}
+.mascot .zz{animation:zz 2.4s ease-in-out infinite}
+.mbox.hop .mascot{animation:hop .6s ease}
+.floaty{position:absolute;left:50%;top:10px;font-size:26px;pointer-events:none;animation:floaty 1.2s ease-out forwards}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes bob{50%{transform:translateY(-3px)}}
+@keyframes zz{50%{opacity:.35;transform:translateY(-3px)}}
+@keyframes hop{30%{transform:translateY(-12px) scale(1.06)}60%{transform:translateY(0) scale(.97)}}
+@keyframes floaty{from{opacity:1;transform:translate(-50%,0) scale(.6)}to{opacity:0;transform:translate(-50%,-50px) scale(1.2)}}
+@keyframes pulse{50%{opacity:.3}}
+@keyframes pop{from{transform:scale(.9);opacity:0}to{transform:none;opacity:1}}
+
+/* today strip */
+.strip{display:flex;gap:8px;overflow-x:auto;padding:8px 0 4px;scrollbar-width:none}
+.strip::-webkit-scrollbar{display:none}
+.chip{flex:none;background:#fff;border-radius:999px;padding:7px 12px;font-weight:700;font-size:14px;box-shadow:0 2px 0 var(--line);white-space:nowrap}
+.chip small{color:var(--soft);font-weight:600}
+
+/* cards */
+.card{background:var(--card);border-radius:var(--r);padding:14px 16px;box-shadow:0 3px 0 var(--line);margin:12px 0}
+.card h3{margin:0 0 8px;font-size:15px;font-weight:800;color:var(--soft);letter-spacing:.2px}
+.appt{display:flex;gap:12px;align-items:center;background:linear-gradient(135deg,#F1EAFF,#FFE9F1)}
+.appt .big{font-size:30px}
+.appt b{display:block;font-size:16px}
+.appt span{color:var(--soft);font-size:13px;font-weight:600}
+
+/* tiles */
+.sec{font-size:13px;font-weight:800;color:var(--soft);text-transform:uppercase;letter-spacing:.8px;margin:18px 4px 8px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.tile{border-radius:var(--r);padding:12px 6px 10px;display:flex;flex-direction:column;align-items:center;gap:4px;
+  box-shadow:0 4px 0 rgba(0,0,0,.06), inset 0 -3px 0 rgba(0,0,0,.04);transition:transform .12s;min-height:112px;position:relative}
+.tile:active{transform:scale(.94)}
+.tile .em{font-size:38px;line-height:1.1;filter:drop-shadow(0 2px 0 rgba(0,0,0,.06))}
+.tile .lb{font-weight:800;font-size:15px}
+.tile .ago{font-size:11.5px;font-weight:700;color:rgba(74,52,38,.62);text-align:center;line-height:1.25;min-height:28px}
+.tile.on{outline:3px solid #B9A6FF;outline-offset:-3px}
+
+/* list */
+.item{display:flex;gap:12px;align-items:center;padding:10px 2px;border-bottom:1px dashed var(--line)}
+.item:last-child{border-bottom:0}
+.item .bub{width:42px;height:42px;border-radius:15px;display:grid;place-items:center;font-size:22px;flex:none}
+.item .t{flex:1;min-width:0}
+.item .t b{display:block;font-size:15px;font-weight:800}
+.item .t span{font-size:12.5px;color:var(--soft);font-weight:600;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .tm{font-size:13px;font-weight:800;color:var(--soft);text-align:right;white-space:nowrap}
+.empty{text-align:center;color:var(--soft);font-weight:600;padding:18px 0}
+
+/* records */
+.daynav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px}
+.daynav b{font-size:19px;font-weight:800;text-align:center;flex:1}
+.daynav b small{display:block;font-size:12px;color:var(--soft);font-weight:700}
+.sum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.sum div{background:var(--bg);border-radius:16px;padding:10px 6px;text-align:center}
+.sum div b{display:block;font-size:20px;font-weight:800}
+.sum div span{font-size:11.5px;color:var(--soft);font-weight:700}
+.filters{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 0 6px}
+.filters::-webkit-scrollbar{display:none}
+.filters button{flex:none;padding:7px 12px;border-radius:999px;background:#fff;font-weight:700;font-size:13px;box-shadow:0 2px 0 var(--line)}
+.filters button.sel{background:var(--ink);color:#fff;box-shadow:none}
+table.week{width:100%;border-collapse:collapse;font-size:13.5px}
+table.week th{font-size:11px;color:var(--soft);font-weight:800;text-align:center;padding:4px 2px}
+table.week td{text-align:center;padding:7px 2px;font-weight:700;border-top:1px dashed var(--line)}
+table.week td:first-child{text-align:left;color:var(--soft)}
+table.week tr.cur td{background:var(--butter)}
+table.week tr.cur td:first-child{border-radius:10px 0 0 10px}table.week tr.cur td:last-child{border-radius:0 10px 10px 0}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap}
+.pill{padding:11px 16px;border-radius:16px;background:#fff;font-weight:800;box-shadow:0 3px 0 var(--line)}
+.pill.pri{background:var(--sun);box-shadow:0 3px 0 #E9A93A}
+.pill.danger{background:#FFE3E3;color:#C24848;box-shadow:0 3px 0 #F5C9C9}
+.pill:active{transform:translateY(2px);box-shadow:none}
+
+/* tabbar */
+.tabbar{position:fixed;left:0;right:0;bottom:0;padding:8px 24px calc(8px + env(safe-area-inset-bottom));
+  background:rgba(255,248,238,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);display:flex;justify-content:center;gap:12px;z-index:5}
+.tabbar button{flex:1;max-width:200px;padding:9px;border-radius:16px;font-weight:800;font-size:15px;color:var(--soft);display:flex;align-items:center;justify-content:center;gap:6px}
+.tabbar button.sel{background:#fff;color:var(--ink);box-shadow:0 2px 0 var(--line)}
+
+/* sheet */
+.scrim{position:fixed;inset:0;background:rgba(74,52,38,.28);z-index:20;display:none;align-items:flex-end;justify-content:center}
+.scrim.show{display:flex}
+.sheet{background:var(--bg);width:100%;max-width:520px;border-radius:28px 28px 0 0;padding:10px 18px calc(18px + env(safe-area-inset-bottom));
+  max-height:88dvh;overflow-y:auto;animation:up .22s ease;-webkit-overflow-scrolling:touch}
+@keyframes up{from{transform:translateY(40px);opacity:.5}}
+.grab{width:42px;height:5px;border-radius:9px;background:#E6D6C4;margin:0 auto 10px}
+.sheet h2{margin:2px 0 4px;font-size:22px;font-weight:800;display:flex;align-items:center;gap:8px}
+.sheet .hint{color:var(--soft);font-size:13.5px;font-weight:600;margin:0 0 12px}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.choice{padding:18px 8px;border-radius:20px;font-weight:800;font-size:16px;box-shadow:0 4px 0 rgba(0,0,0,.07);display:flex;flex-direction:column;align-items:center;gap:4px}
+.choice .em{font-size:30px}
+.choice:active{transform:scale(.95)}
+.choice.suggest{outline:3px solid #B9A6FF;outline-offset:-3px}
+.field{margin:10px 0}
+.field label{display:block;font-size:12.5px;font-weight:800;color:var(--soft);margin:0 0 5px 4px;text-transform:uppercase;letter-spacing:.6px}
+.field input,.field textarea,.field select{width:100%;padding:13px 14px;border-radius:16px;border:2px solid var(--line);background:#fff;font-size:16px;font-weight:600;outline:none;-webkit-appearance:none;appearance:none}
+.field input:focus,.field textarea:focus,.field select:focus{border-color:var(--sun)}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{padding:10px 13px;border-radius:14px;background:#fff;font-weight:700;font-size:14px;border:2px solid var(--line)}
+.seg button.sel{border-color:var(--sun2);background:var(--butter)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stepper{display:flex;align-items:center;gap:8px}
+.stepper button{width:46px;height:46px;border-radius:14px;background:#fff;font-size:22px;font-weight:800;border:2px solid var(--line);flex:none}
+.stepper input{text-align:center}
+.mini{font-size:12.5px;color:var(--soft);font-weight:600;line-height:1.45}
+.mini code{background:#fff;border-radius:6px;padding:1px 5px;font-size:12px}
+pre.sql{background:#fff;border-radius:14px;padding:10px;font-size:11px;white-space:pre-wrap;word-break:break-all;border:2px dashed var(--line);-webkit-user-select:text;user-select:text;max-height:180px;overflow:auto}
+
+/* toast */
+.toast{position:fixed;left:50%;bottom:calc(86px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:#fff;
+  border-radius:18px;padding:10px 10px 10px 16px;display:none;align-items:center;gap:8px;z-index:15;font-weight:700;font-size:14px;
+  box-shadow:0 8px 24px rgba(74,52,38,.25);width:max-content;max-width:calc(100% - 28px);animation:pop .2s ease}
+.toast.show{display:flex}
+.toast button{background:rgba(255,255,255,.16);border-radius:12px;padding:7px 11px;font-weight:800;font-size:13px;color:#fff}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="mbox" id="mbox"></div>
+    <div class="grow">
+      <h1 id="hello">Hi Surya</h1>
+      <div class="sub" id="age"></div>
+      <div class="sync" id="sync"><i></i><span>…</span></div>
+    </div>
+    <button class="iconbtn" id="gear" aria-label="Settings">⚙️</button>
+  </header>
+
+  <main id="home">
+    <div class="strip" id="strip"></div>
+    <div id="apptCard"></div>
+    <div class="sec">Tap to log</div>
+    <div class="grid" id="tiles"></div>
+    <div class="sec">Just now</div>
+    <div class="card" id="recent"></div>
+  </main>
+
+  <main id="records" class="hidden">
+    <div class="daynav">
+      <button class="iconbtn" id="prevDay" aria-label="Previous day">‹</button>
+      <b id="dayLabel"></b>
+      <button class="iconbtn" id="nextDay" aria-label="Next day">›</button>
+    </div>
+    <div class="card"><h3>Day summary</h3><div class="sum" id="sum"></div></div>
+    <div class="filters" id="filters"></div>
+    <div class="card" id="dayList"></div>
+    <div class="card"><h3>Last 7 days</h3><div id="week"></div></div>
+    <div class="card">
+      <h3>Appointments</h3><div id="apptList"></div>
+    </div>
+    <div class="btnrow" style="margin:6px 0 20px">
+      <button class="pill" id="exportBtn">⬇️ Export all records (CSV)</button>
+    </div>
+  </main>
+</div>
+
+<nav class="tabbar">
+  <button id="tabHome" class="sel">🏠 Log</button>
+  <button id="tabRec">📒 Records</button>
+</nav>
+
+<div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="mascot.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

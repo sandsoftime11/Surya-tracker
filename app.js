@@ -540,7 +540,10 @@ function editSheet(rec) {
       ${!isNew ? `<p class="hint">Logged ${esc(ago(rec.ts))}${rec.by ? ' by ' + esc(rec.by) : ''}</p>` : ''}
       ${T.choices ? `<div class="field"><label>Type</label><div class="seg">${T.choices.map(c => `<button data-choice="${c.k}" class="${d.choice === c.k ? 'sel' : ''}">${c.em} ${esc(c.l)}</button>`).join('')}</div></div>` : ''}
       ${fieldsHTML}
-      <div class="field"><label>${rec.type === 'appt' ? 'Date & time' : 'When'}</label><input type="datetime-local" id="whenIn" value="${toLocalInput(rec.ts)}"></div>
+      <div class="field"><label>${rec.type === 'appt' ? 'Date & time' : 'When'}</label>
+        <div class="row2"><input type="time" id="timeIn" value="${toLocalInput(rec.ts).slice(11, 16)}"><input type="date" id="dateIn" value="${toLocalInput(rec.ts).slice(0, 10)}"></div>
+        ${rec.type === 'appt' ? '' : `<div class="seg" style="margin-top:6px"><button data-day="0">Today</button><button data-day="-1">Yesterday</button></div>`}
+        <div class="mini" id="whenNote" style="margin:6px 0 0 4px"></div></div>
       <div class="field"><label>${rec.type === 'note' ? 'Note' : 'Note (optional)'}</label><textarea id="noteIn" rows="${rec.type === 'note' ? 4 : 2}" placeholder="${rec.type === 'note' ? 'First smile today!' : ''}">${esc(rec.note || '')}</textarea></div>
       <div class="btnrow" style="margin-top:14px">
         <button class="pill pri" id="saveBtn" style="flex:1">${isNew ? 'Save' : 'Save changes'}</button>
@@ -550,10 +553,22 @@ function editSheet(rec) {
       </div>`, sh => {
       const grabInputs = () => {
         sh.querySelectorAll('input[data-k]').forEach(i => { d[i.dataset.k] = i.value.trim(); });
-        rec.ts = new Date(sh.querySelector('#whenIn').value || Date.now()).toISOString();
+        const dv = sh.querySelector('#dateIn').value, tv = sh.querySelector('#timeIn').value;
+        const when = dv && tv ? new Date(`${dv}T${tv}`) : new Date();
+        rec.ts = (isNaN(when) ? new Date() : when).toISOString();
         rec.note = sh.querySelector('#noteIn').value.trim();
       };
       sh.querySelectorAll('[data-choice]').forEach(b => b.onclick = () => { grabInputs(); d.choice = b.dataset.choice; draw(); });
+      const whenNote = () => {
+        const dv = sh.querySelector('#dateIn').value, tv = sh.querySelector('#timeIn').value;
+        const w = new Date(`${dv}T${tv}`); if (isNaN(w)) return;
+        const days = Math.round((startOfDay(w) - startOfDay(new Date())) / DAY);
+        sh.querySelector('#whenNote').textContent = days === 0 ? `Today, ${fmtTime(w)}` : days === -1 ? `Yesterday, ${fmtTime(w)}` : `${fmtDay(w)}, ${fmtTime(w)}`;
+        sh.querySelectorAll('[data-day]').forEach(b => b.classList.toggle('sel', +b.dataset.day === days));
+      };
+      sh.querySelectorAll('[data-day]').forEach(b => b.onclick = () => { sh.querySelector('#dateIn').value = toLocalInput(addDays(new Date(), +b.dataset.day)).slice(0, 10); whenNote(); });
+      ['#dateIn', '#timeIn'].forEach(q => sh.querySelector(q).addEventListener('input', whenNote));
+      whenNote();
       sh.querySelectorAll('[data-seg]').forEach(b => b.onclick = () => {
         grabInputs();
         const f = (T.fields || []).find(x => x.k === b.dataset.seg);
@@ -569,6 +584,10 @@ function editSheet(rec) {
       sh.querySelector('#cancelBtn').onclick = closeSheet;
       sh.querySelector('#saveBtn').onclick = () => {
         grabInputs();
+        const saveBtn = sh.querySelector('#saveBtn');
+        if (rec.type !== 'appt' && Math.abs(t(rec.ts) - Date.now()) > 36 * H && !saveBtn.dataset.sure) {
+          saveBtn.dataset.sure = 1; saveBtn.textContent = `Save for ${fmtDay(rec.ts)}?`; return;
+        }
         (T.fields || []).forEach(f => { if (f.show && !f.show(d)) delete d[f.k]; });
         Object.keys(d).forEach(k => { if (d[k] === '' || d[k] == null) delete d[k]; });
         ['oz', 'ml', 'ml_bm', 'ml_f', 'min', 'lb', 'len', 'head'].forEach(k => { if (d[k] != null && num(d[k]) != null) d[k] = num(d[k]); });
@@ -576,6 +595,7 @@ function editSheet(rec) {
         const wasNew = rec._new; delete rec._new;
         if (wasNew) rec.by = S.name || '';
         put(rec); closeSheet();
+        if (wasNew && startOfDay(new Date(rec.ts)) < startOfDay(new Date())) toast(`Saved for ${fmtDay(rec.ts)}, ${fmtTime(rec.ts)}`);
         if (wasNew) { react(rec.type, d); checkCountMilestone(rec.type); rec.type === 'appt' ? toast('🩺 Appointment saved', [['📅 Add to Calendar', () => addToCalendar(DB[rec.id])]]) : toast(`${T.em} Saved!`); }
       };
       const cal = sh.querySelector('#calBtn');
